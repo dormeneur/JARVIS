@@ -23,6 +23,9 @@ from app.services.retriever import Retriever
 from app.services.tools import ToolError, safe_path
 from app.services.traces import traced
 
+from app.services import profile_facts
+from app.services.profile_facts import NOT_FACTS  # hunches are guesses, never form answers
+
 router = APIRouter(tags=["forms"])
 logger = logging.getLogger(__name__)
 
@@ -100,7 +103,7 @@ def load_profile() -> list[tuple[str, str]]:
     if not folder.is_dir():
         return []
 
-    files = sorted(folder.glob("*.md"), key=lambda p: (p.name != "standard-answers.md", p.name))
+    files = sorted((p for p in folder.glob("*.md") if p.name not in NOT_FACTS), key=lambda p: (p.name != "standard-answers.md", p.name))
     loaded, used = [], 0
     for path in files:
         text = path.read_text(encoding="utf-8", errors="replace").strip()
@@ -200,8 +203,13 @@ async def answer_stream(req: FormAnswersRequest, app_state):
     rest = []
     for question in req.questions:
         found = profile_fields.answer(question.text, question.options, typed, req.country, req.company)
+        # A Profile line labelled exactly like the question ("Thai name: ...") needs no model either.
+        labelled = None if found or question.options else profile_facts.labelled_answer(question.text, settings.vault_path)
         if found:
             yield json.dumps({"id": question.id, "answer": found[0], "source": profile_fields.PROFILE_JSON,
+                              "open": False}, ensure_ascii=False) + "\n"
+        elif labelled:
+            yield json.dumps({"id": question.id, "answer": labelled[0], "source": labelled[1],
                               "open": False}, ensure_ascii=False) + "\n"
         else:
             rest.append(question)

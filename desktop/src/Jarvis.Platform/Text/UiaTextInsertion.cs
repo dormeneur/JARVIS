@@ -208,10 +208,20 @@ public sealed partial class UiaTextInsertion : ITextInsertion
 
         // 1. UI Automation: reads the selection without touching anything (most editors, browsers, Office).
         var read = Task.Run(SelectionByAutomation, cancellationToken);
-        if (await Task.WhenAny(read, Task.Delay(FocusBudget, cancellationToken)).ConfigureAwait(false) == read
-            && await read.ConfigureAwait(false) is { Length: > 0 } text)
+        if (await Task.WhenAny(read, Task.Delay(FocusBudget, cancellationToken)).ConfigureAwait(false) == read)
         {
-            return new TextSelection(text, Title(window) ?? app);
+            var (text, conclusive) = await read.ConfigureAwait(false);
+            if (text is { Length: > 0 })
+            {
+                return new TextSelection(text, Title(window) ?? app);
+            }
+
+            // The field said there's nothing selected, or it's a text box: Ctrl+C there copies the whole
+            // address (Chrome's address bar) or the whole line (code editors), which isn't a selection.
+            if (conclusive)
+            {
+                return null;
+            }
         }
 
         // 2. Copy, the way a person would, on a borrowed clipboard that's given back. Never in a terminal.
@@ -240,33 +250,39 @@ public sealed partial class UiaTextInsertion : ITextInsertion
         return copied is { Length: > 0 } ? new TextSelection(copied.Length > ReadLimit ? copied[..ReadLimit] : copied, Title(window) ?? app) : null;
     }
 
-    private string? SelectionByAutomation()
+    /// <summary>
+    /// The selected text, and whether that answer is final. Final when the focused element can report its
+    /// selection (an empty one means nothing is selected) or is a text box (where Ctrl+C with nothing
+    /// selected copies the whole field or line), so the copy fallback must not run.
+    /// </summary>
+    private (string? Text, bool Conclusive) SelectionByAutomation()
     {
         try
         {
             var element = _automation.Value.GetFocusedElement();
             if (element is null || element.CurrentIsPassword)
             {
-                return null;
+                return (null, element is not null);
             }
 
+            var editable = element.CurrentControlType is UIA_CONTROLTYPE_ID.UIA_EditControlTypeId or UIA_CONTROLTYPE_ID.UIA_ComboBoxControlTypeId;
             if (element.GetCurrentPattern(UIA_PATTERN_ID.UIA_TextPatternId) is not IUIAutomationTextPattern pattern)
             {
-                return null;
+                return (null, editable);
             }
 
             var ranges = pattern.GetSelection();
             if (ranges is null || ranges.Length == 0)
             {
-                return null;
+                return (null, true);
             }
 
             var text = ranges.GetElement(0).GetText(ReadLimit).ToString().Trim();
-            return text.Length > 0 ? text : null;
+            return (text.Length > 0 ? text : null, true);
         }
         catch (COMException)
         {
-            return null; // the app doesn't do UI Automation selection; the copy fallback tries
+            return (null, false); // the app doesn't do UI Automation selection; the copy fallback tries
         }
     }
 

@@ -25,6 +25,12 @@ public enum TurnRoute
 
     /// <summary>A task for the vault's task list, shown to the user to confirm before it is written (never a model, never Claude).</summary>
     TaskAdd,
+
+    /// <summary>
+    /// Something about the user to keep ("my mom's name is Sunita", "remember that I'm allergic to nuts"):
+    /// filed in About me by the vault's brain (a person gets their own file), after the user confirms.
+    /// </summary>
+    Remember,
 }
 
 /// <summary>
@@ -44,11 +50,65 @@ public static partial class TurnRouter
         return !AsksAdvice(request) && (FormRequest().IsMatch(request) || (browserInFront && FillThis().IsMatch(request))) ? TurnRoute.Form
             : CalendarAdd().IsMatch(request) ? TurnRoute.CalendarAdd
             : TaskInbox.Parse(request) is not null ? TurnRoute.TaskAdd
+            : RememberThis(request) is not null ? TurnRoute.Remember
             : CalendarRequest().IsMatch(request) && !CalendarChange().IsMatch(request) ? TurnRoute.Calendar
-            : VaultRequest().IsMatch(request) ? TurnRoute.Vault
+            : VaultRequest().IsMatch(request) || AboutTheUser(request) ? TurnRoute.Vault
             : privateMode ? TurnRoute.Local
             : TurnRoute.Cloud;
     }
+
+    /// <summary>
+    /// A question about the user themselves ("what is my thai name", "where do I live", "who is my
+    /// sister", "tell me about me"): only their vault knows, so it never goes to Claude. Questions
+    /// about the screen or the PC ("what's wrong with my code", "what am I looking at") are not.
+    /// </summary>
+    public static bool AboutTheUser(string request)
+    {
+        request ??= string.Empty;
+        return AboutMe().IsMatch(request) || (PersonalQuestion().IsMatch(request) && !ScreenOrPc().IsMatch(request));
+    }
+
+    [GeneratedRegex(@"\babout me\b|\babout myself\b|\bwho am i\b|\bwhat do you know about me\b|\bmy (profile|bio|details)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex AboutMe();
+
+    [GeneratedRegex(@"\b(what|what's|whats|where|when|who|whose|which|how (old|tall|many|much|long)|tell me|remind me|do you (know|remember))\b[^.!?]{0,50}?\b(my|am i|do i|did i|was i|were i|have i|i'm|i am|i was)\b|\b(my|am i)\b[^.!?]{0,40}\?\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex PersonalQuestion();
+
+    [GeneratedRegex(@"\b(screens?|this|these|that one|here|page|tab|window|code|error|bug|crash|app|browser|button|settings?|computer|pc|laptop|mouse|keyboard|cursor|folder|wrong|fix|install|download|click|look(ing)?|see(ing)?|show(ing)?|doing|battery|volume|brightness|disk|storage|ip|internet|wi-?fi|connection|printer|monitor|display)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ScreenOrPc();
+
+    /// <summary>
+    /// The fact to keep when the user tells Jarvis something about themselves: "remember that …",
+    /// "note that …", or a statement about someone in their life or a personal detail ("my mom's name
+    /// is Sunita", "my birthday is 1 May"). Null when it isn't one (questions never are).
+    /// </summary>
+    public static string? RememberThis(string request)
+    {
+        var text = (request ?? string.Empty).Trim();
+        if (text.Length == 0 || text.EndsWith('?') || QuestionStart().IsMatch(text))
+        {
+            return null;
+        }
+
+        if (RememberCommand().Match(text) is { Success: true } command)
+        {
+            var fact = text[command.Length..].Trim().TrimEnd('.', '!').Trim();
+            return fact.Length > 2 ? fact : null;
+        }
+
+        return PersonalStatement().IsMatch(text) ? text.TrimEnd('.', '!').Trim() : null;
+    }
+
+    [GeneratedRegex(@"^(what|what's|whats|where|when|who|whose|which|how|why|is|are|am|do|does|did|can|could|would|should|will|tell me|show me)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex QuestionStart();
+
+    [GeneratedRegex(@"^(please\s+)?(jarvis[,\s]+)?(remember(?!\s+to\b)|keep in mind|don't forget(?!\s+to\b)|note that|fyi)(\s+(that|this))?\s*[:,-]?\s*", RegexOptions.IgnoreCase)]
+    private static partial Regex RememberCommand();
+
+    // A fact stated about a person in the user's life or about the user: "my mom's name is Sunita",
+    // "my sister Anya lives in Pune", "my birthday is 1 May", "I'm allergic to nuts".
+    [GeneratedRegex(@"^(my\s+((older|elder|younger|little|big|step|late|best)\s+)?(mom|mum|mother|mommy|mummy|mama|dad|father|papa|daddy|wife|husband|partner|girlfriend|boyfriend|fianc[eé]e?|sister|brother|sibling|son|daughter|grand(ma|pa|mother|father)|nani|nana|dadi|dada|uncle|aunt|aunty|auntie|cousin|niece|nephew|friend|boss|manager|mentor|colleague|co-?worker|roommate|flatmate|teacher|neighbou?r)('s|s)?\b[^?]{3,}|my\s+(full |middle |last |first |nick)?(name|birthday|date of birth|blood group|blood type|hometown|nationality|favou?rite\s+\w+)\s+(is|are)\b[^?]{2,}|i('m| am)\s+(allergic|vegetarian|vegan|born|from)\b[^?]{2,}|i\s+was\s+born\b[^?]{2,})$", RegexOptions.IgnoreCase)]
+    private static partial Regex PersonalStatement();
 
     /// <summary>
     /// Sounds like it could be about a form, allowing for how speech-to-text mishears "fill" ("feel",
@@ -95,6 +155,6 @@ public static partial class TurnRouter
     private static partial Regex CalendarChange();
 
     // Also what the user has or studies ("how many modules do I have in cog"), but not "do I have to…".
-    [GeneratedRegex(@"\bvault\b|\b(my|from my|in my)\s+(notes?|profile|journal|diary|resume|cv|modules?|courses?|subjects?|lectures?|assignments?|documents?|exams?|grades?)\b|\bstandard answers?\b|\bI\s+(wrote|saved|noted|stored)\b|\b(do|did)\s+I\s+(have(?!\s+to\b)|take|study|own)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bvault\b|\babout me\b|\b(my|from my|in my)\s+(notes?|profile|journal|diary|resume|cv|modules?|courses?|subjects?|lectures?|assignments?|documents?|exams?|grades?)\b|\bstandard answers?\b|\bI\s+(wrote|saved|noted|stored)\b|\b(do|did)\s+I\s+(have(?!\s+to\b)|take|study|own)\b", RegexOptions.IgnoreCase)]
     private static partial Regex VaultRequest();
 }

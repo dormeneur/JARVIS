@@ -70,8 +70,22 @@ class FormMemory private constructor(private val fields: Map<String, List<Entry>
             "address" to "address", "home address" to "address", "postal address" to "address",
             "linkedin" to "linkedin", "linkedin profile" to "linkedin", "linkedin url" to "linkedin",
             "github" to "github", "github profile" to "github", "portfolio" to "portfolio", "website" to "portfolio",
-            "date of birth" to "birth date", "dob" to "birth date", "birthday" to "birth date",
+            "date of birth" to "birth date", "dob" to "birth date", "birthday" to "birth date", "birth date" to "birth date",
+            "first name" to "first name", "given name" to "first name", "last name" to "last name", "surname" to "last name", "family name" to "last name",
+            "zip" to "postal code", "zip code" to "postal code", "postcode" to "postal code", "postal code" to "postal code", "pin code" to "postal code", "pincode" to "postal code",
+            "state" to "state", "province" to "state", "region" to "state", "gender" to "gender", "sex" to "gender", "age" to "age",
+            "university" to "university", "college" to "university", "school" to "university", "institution" to "university",
+            "degree" to "degree", "qualification" to "degree", "highest qualification" to "degree",
+            "company" to "company", "current company" to "company", "employer" to "company", "current employer" to "company", "organisation" to "company", "organization" to "company",
+            "job title" to "job title", "designation" to "job title", "current role" to "job title", "position" to "job title",
+            "citizenship" to "nationality", "mother name" to "mother name", "mom name" to "mother name", "father name" to "father name", "dad name" to "father name",
         )
+
+        /** Field kinds a person fills in about themselves: a page with two of these is a form worth offering to fill. */
+        private val PERSONAL = SYNONYMS.values.toSet() + setOf("phone", "email", "name")
+
+        /** Whether a box labelled [label] asks for a personal detail (name, email, phone, address, birthday…). */
+        fun isPersonalField(label: String): Boolean = keyOf(label) in PERSONAL
 
         private val FILLER = setOf(
             "what", "whats", "is", "are", "your", "you", "please", "enter", "provide", "the", "a", "an", "of", "do", "have", "in", "optional", "required", "current", "us",
@@ -79,7 +93,8 @@ class FormMemory private constructor(private val fields: Map<String, List<Entry>
 
         /** The field a question is about: its words without filler, or a known common field. */
         fun keyOf(question: String): String {
-            val words = question.lowercase().replace("'", "").split(NOT_WORD).filter { it.isNotEmpty() }
+            // "Mother's name" is the mother's name: the possessive goes, so it meets a "mother name" fact.
+            val words = question.lowercase().replace('’', '\'').replace("'s ", " ").replace("'", "").split(NOT_WORD).filter { it.isNotEmpty() }
             val plain = words.joinToString(" ")
             SYNONYMS[plain]?.let { return it }
             val meaningful = words.filterNot { it in FILLER }.joinToString(" ")
@@ -118,6 +133,22 @@ class FormMemory private constructor(private val fields: Map<String, List<Entry>
             endQuestion()
             return found.filter { (label, value) -> label.isNotEmpty() && value.isNotEmpty() }
         }
+
+        /**
+         * Facts in one person's file (Profile/people/mother.md), labelled with who they are about, so a
+         * "Mother's name" box finds "- Name: Sunita" or "My mom's name is Sunita" there and the user's
+         * own "Name" never does.
+         */
+        fun personFacts(person: String, markdown: String): List<Pair<String, String>> {
+            val who = person.replace('-', ' ').replace('_', ' ').trim()
+            val labelled = facts(markdown).map { (label, value) -> "$who $label" to value }
+            val named = markdown.split('\n').mapNotNull { NAMED.find(it)?.groupValues?.get(1)?.trim()?.trimEnd('.') }
+                .filter { it.isNotEmpty() && it.length <= 60 }
+                .map { "$who name" to it }
+            return labelled + named
+        }
+
+        private val NAMED = Regex("\\bname\\s+is\\s+([\\p{L}][\\p{L}\\p{M} .'-]{0,59})", RegexOption.IGNORE_CASE)
 
         private val DATE = Regex("^\\d{1,4}[/.-]\\d{1,2}[/.-]\\d{1,4}$")
 

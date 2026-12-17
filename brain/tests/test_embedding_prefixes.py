@@ -34,7 +34,7 @@ async def test_nomic_gets_document_and_query_prefixes(monkeypatch):
         pipeline = EmbeddingPipeline("http://fake")
         await pipeline.embed_chunks([_chunk("my note")])
         await pipeline.embed_query("my question")
-    assert sent[0]["input"] == ["search_document: my note"]
+    assert sent[0]["input"] == ["search_document: p\nmy note"]
     assert sent[1]["input"] == ["search_query: my question"]
     assert sent[0]["model"] == "nomic-embed-text"
 
@@ -47,5 +47,5 @@ async def test_other_models_get_plain_text_and_the_configured_name(monkeypatch):
         pipeline = EmbeddingPipeline("http://fake")
         await pipeline.embed_chunks([_chunk("my note")])
         await pipeline.embed_query("my question")
-    assert sent[0]["input"] == ["my note"] and sent[1]["input"] == ["my question"]
+    assert sent[0]["input"] == ["p\nmy note"] and sent[1]["input"] == ["my question"]
     assert sent[0]["model"] == "some-other-embedder"

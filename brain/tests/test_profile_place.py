@@ -45,9 +45,15 @@ def test_answers_are_held_to_a_safe_path(vault, answer, expected):
 
 
 def test_place_shows_the_model_the_existing_files(vault):
-    fake = Fake("Profile/people/family.md")
-    assert asyncio.run(pp.place("My sister is called Priya", fake)) == "Profile/people/family.md"
+    fake = Fake("Profile/hobbies.md")
+    assert asyncio.run(pp.place("I play the violin on weekends", fake)) == "Profile/hobbies.md"
     assert "Profile/work.md" in fake.seen and "hunches" not in fake.seen
+
+
+def test_a_person_gets_their_own_file_without_asking_the_model(vault):
+    fake = Fake("Profile/people/family.md")
+    assert asyncio.run(pp.place("My sister is called Priya", fake)) == "Profile/people/priya.md"
+    assert fake.seen is None
 
 
 def test_secrets_are_refused_before_the_model_sees_them(vault):

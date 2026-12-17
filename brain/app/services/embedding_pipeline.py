@@ -39,6 +39,21 @@ class EmbeddingPipeline:
     def _prefixed(text: str, prefix: str) -> str:
         return prefix + text if settings.embedding_model.startswith("nomic-embed-text") else text
 
+    def document_input(self, text: str) -> str:
+        """What gets embedded for a stored text (the document prefix, when the model wants one)."""
+        return self._prefixed(text, NOMIC_DOCUMENT_PREFIX)
+
+    @staticmethod
+    def titled(chunk: Chunk) -> str:
+        """A chunk with its file as a title line: a short note's words alone rarely say what it is about.
+
+        "Profile/people/family.md" becomes "Profile › people › family". Only the embedding input gets the
+        title; the stored text stays the chunk itself.
+        """
+        stem = chunk.source_path.rsplit(".", 1)[0] if "." in chunk.source_path.rsplit("/", 1)[-1] else chunk.source_path
+        title = " › ".join(part.replace("_", " ").replace("-", " ") for part in stem.split("/") if part)
+        return f"{title}\n{chunk.content}" if title else chunk.content
+
     async def close(self):
         """Close the HTTP client."""
         await self.client.aclose()
@@ -103,7 +118,7 @@ class EmbeddingPipeline:
         
         for i in range(0, len(chunks), BATCH_SIZE):
             batch_chunks = chunks[i:i + BATCH_SIZE]
-            batch_texts = [self._prefixed(chunk.content, NOMIC_DOCUMENT_PREFIX) for chunk in batch_chunks]
+            batch_texts = [self.document_input(self.titled(chunk)) for chunk in batch_chunks]
             batch_embeddings = await self.embed_batch(batch_texts)
             all_embeddings.extend(batch_embeddings)
             

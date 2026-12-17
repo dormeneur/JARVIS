@@ -594,9 +594,13 @@ public sealed class CompanionSessionTests
         await WaitForAsync(() => fakes.Notch.Shown.OfType<NotchState.Response>().Any());
 
         var menu = fakes.Notch.Shown.OfType<NotchState.Response>().Last();
-        Assert.Equal(["Explain", "Summarise", "Save to Jarvis", "Ask about it"], menu.Actions!.Select(a => a.Label));
+        Assert.Equal(["Explain", "Summarise", "Save to Jarvis", "Ask about it", "Just chat"], menu.Actions!.Select(a => a.Label));
         Assert.Equal("✦  Selected in Rust Book - Chrome", menu.Card!.Label);
         Assert.DoesNotContain(fakes.Notch.Shown, s => s is NotchState.Composing);
+
+        // Not about the selection after all: straight to the ordinary text box.
+        menu.Actions!.Single(a => a.Label == "Just chat").Invoke();
+        Assert.IsType<NotchState.Composing>(fakes.Notch.Shown.Last());
     }
 
     [Fact]

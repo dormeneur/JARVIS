@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "tight-leading",
+        "value": "*",
+        "files": [
+          "brag-output/work/video.html"
+        ],
+        "createdAt": "2026-11-24T08:54:36.397Z",
+        "reason": "Claude: 1.0-1.15 leading is only on 120-240px display headlines in a rendered video frame, not body text"
+      }
+    ]
+  }
+}

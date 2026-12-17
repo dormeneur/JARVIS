@@ -91,6 +91,7 @@ public sealed partial class CompanionSession
                 new NotchAction("Summarise", () => Selected(selection, SelectionAction.Summarise)),
                 new NotchAction("Save to Jarvis", () => Selected(selection, SelectionAction.Save)),
                 new NotchAction("Ask about it", () => AskAbout(selection)),
+                new NotchAction("Just chat", OpenComposer), // not about the selection: the ordinary text box
             ],
             Card: new ResponseCard($"✦  Selected in {Short(selection.Source)}", $"{selection.Text.Length:N0} characters · Explain and Summarise send only this text, never your screen")));
     }

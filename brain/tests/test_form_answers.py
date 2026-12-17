@@ -84,11 +84,10 @@ def test_stream_answers_from_profile_and_never_sends_secrets(vault, monkeypatch)
     # No lifespan: the state above stands in for the real services.
     response = TestClient(app).post("/brain/ai/form-answers", json=body)
     lines = [json.loads(line) for line in response.text.splitlines()]
-    assert lines[0] == {"working": 0}
-    lines = lines[1:]
-
+    # "Name: Asha Rao" is labelled exactly like the question: answered at once, before any model call.
     assert lines[0] == {"id": "name", "answer": "Asha Rao", "source": "Profile/about.md", "open": False}
-    assert lines[1] == {"id": "salary", "answer": None, "source": None, "open": False}  # not an offered option
+    assert lines[1] == {"working": 0}
+    assert lines[2] == {"id": "salary", "answer": None, "source": None, "open": False}  # not an offered option
     assert lines[-1] == {"done": True}
     assert "Asha Rao" in sent[0] and "TOPSECRET" not in sent[0]
 

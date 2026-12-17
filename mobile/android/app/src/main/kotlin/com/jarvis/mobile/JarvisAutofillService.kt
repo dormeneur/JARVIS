@@ -49,7 +49,13 @@ class JarvisAutofillService : AutofillService() {
             else {
                 val memory = memory(this)
                 val inline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) request.inlineSuggestionsRequest else null
-                responseFor(fieldsOf(structure, memory), titleOf(structure), inline)
+                val fields = fieldsOf(structure, memory)
+                // Only when the box being typed in is one Jarvis can help with: a search box, an
+                // address bar or a chat box gets nothing, so the keyboard keeps its own strip
+                // (clipboard, words) there.
+                val focused = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) request.fillContexts.last().focusedId else null
+                if (focused != null && fields.none { it.id == focused }) null
+                else responseFor(fields, titleOf(structure), inline, focused)
             }
         } catch (e: Exception) {
             Log.w(TAG, "autofill skipped", e) // never break the other app's form
@@ -89,7 +95,7 @@ class JarvisAutofillService : AutofillService() {
                 Log.i(TAG, "node class=${node.className} type=${node.autofillType} input=${node.inputType} hint=${node.hint != null} " +
                     "desc=${node.contentDescription != null} idEntry=${node.idEntry} hints=${node.autofillHints?.toList()} html=${node.htmlInfo?.tag} text=${node.text?.length}")
             }
-            if (id != null && node.autofillType == View.AUTOFILL_TYPE_TEXT && !isSecret(node)) {
+            if (id != null && node.autofillType == View.AUTOFILL_TYPE_TEXT && !isSecret(node) && !isNotAFormField(node)) {
                 val labels = labelsOf(node)
                 val found = labels.firstNotNullOfOrNull { label -> memory.suggestions(label).takeIf { it.isNotEmpty() } }.orEmpty()
                 if (labels.isNotEmpty()) fields[id] = Field(id, labels, found, node.autofillValue?.takeIf { it.isText }?.textValue?.toString())
@@ -108,11 +114,15 @@ class JarvisAutofillService : AutofillService() {
      * form is sent. Then, on any field Jarvis remembers: its best value (filling every remembered
      * field at once) and up to two alternatives for that field alone.
      */
-    private fun responseFor(fields: List<Field>, title: String, inline: Any? = null): FillResponse? {
+    private fun responseFor(fields: List<Field>, title: String, inline: Any? = null, focused: AutofillId? = null): FillResponse? {
         val chips = Chips(this, inline)
         val known = fields.filter { it.suggestions.isNotEmpty() }
-        val isForm = fields.size >= 2
+        // A form asks about the person: at least two boxes for personal details (name, email, phone…)
+        // or that Jarvis remembers. Two random boxes (a login, a search plus a filter) are not one.
+        val isForm = fields.count { it.suggestions.isNotEmpty() || it.labels.any(FormMemory::isPersonalField) } >= 2
         if (known.isEmpty() && !isForm) return null
+        // The box being typed in has nothing Jarvis knows and the page isn't a form: stay out of the way.
+        if (!isForm && focused != null && known.none { it.id == focused }) return null
         val response = FillResponse.Builder()
         if (isForm) {
             val sheet = Dataset.Builder()
@@ -174,10 +184,13 @@ class JarvisAutofillService : AutofillService() {
          */
         fun memory(context: Context): FormMemory {
             val profile = profileDir(context)
-            val notes = profile.listFiles { file -> file.isFile && file.extension == "md" }.orEmpty().sortedBy { it.name }
+            val notes = profile.listFiles { file -> file.isFile && file.extension == "md" && file.name != "hunches.md" }.orEmpty().sortedBy { it.name }
+            // One file per person in the user's life (mother.md, rahul.md): "Mother's name" is answered there.
+            val people = File(profile, "people").listFiles { file -> file.isFile && file.extension == "md" }.orEmpty().sortedBy { it.name }
             // Overlay what was learned while the PC was away, so the phone offers it right now.
             return FormMemory.parse(FormOutbox.fold(context, File(profile, "form-memory.json").takeIf { it.isFile }?.readText()).first)
                 .withFacts(notes.flatMap { FormMemory.facts(it.readText()) } +
+                    people.flatMap { FormMemory.personFacts(it.nameWithoutExtension, it.readText()) } +
                     ProfileJson.facts(File(profile, "profile.json").takeIf { it.isFile }?.readText()))
         }
 
@@ -205,6 +218,30 @@ class JarvisAutofillService : AutofillService() {
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
         )
+
+        /** Box names that mean "search", "address bar" or "message": typing there is never a form. */
+        private val NOT_FORM_WORDS = Regex(
+            "search|query|url_bar|urlbar|omnibox|location_bar|address_bar|find_in_page|compose|message|chat|comment|reply|caption|note_text|edit_note",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * Search boxes, browser address bars, and message boxes (chat apps, comments): Jarvis has
+         * nothing to fill there, and answering them would take the keyboard's strip (clipboard
+         * paste, word suggestions) for nothing.
+         */
+        private fun isNotAFormField(node: ViewNode): Boolean {
+            val html = node.htmlInfo?.attributes.orEmpty().associate { it.first.lowercase() to it.second.orEmpty().lowercase() }
+            val variation = node.inputType and InputType.TYPE_MASK_VARIATION
+            val textClass = node.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
+            if (textClass && variation == InputType.TYPE_TEXT_VARIATION_URI) return true
+            if (textClass && variation in setOf(InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE)) return true
+            if (html["type"] in setOf("search", "url") || html["role"] == "searchbox" || html["inputmode"] == "search") return true
+            // A native app's multi-line box is a message or a note, not a form field (web forms' textareas still count).
+            if (node.htmlInfo == null && textClass && node.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) return true
+            val names = listOfNotNull(node.idEntry, node.hint, node.contentDescription?.toString(), html["name"], html["id"], html["placeholder"], html["aria-label"])
+            return names.any { NOT_FORM_WORDS.containsMatchIn(it) }
+        }
 
         /** Passwords, one-time codes, PINs and card fields. */
         private fun isSecret(node: ViewNode): Boolean {

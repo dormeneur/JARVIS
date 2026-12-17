@@ -722,6 +722,14 @@ public sealed partial class CompanionSession : IAsyncDisposable
                 await AddTaskAsync(local, request, cancellationToken).ConfigureAwait(false);
                 return true;
 
+            case TurnRoute.Remember when !local.Vault.IsConnected:
+                _services.Notch.Show(new NotchState.Response("Remembering things needs your vault, and Jarvis isn't connected to it yet. Connect it in Settings → Vault."));
+                return true;
+
+            case TurnRoute.Remember:
+                await RememberAsync(local, request, cancellationToken).ConfigureAwait(false);
+                return true;
+
             case TurnRoute.Vault when !local.Vault.IsConnected:
                 _services.Notch.Show(new NotchState.Response("That needs your vault, and Jarvis isn't connected to it yet. Connect it in Settings → Vault."));
                 return true;
@@ -891,6 +899,60 @@ public sealed partial class CompanionSession : IAsyncDisposable
 
         _services.Privacy.Record(0, "Added a task to your vault on this PC");
         var said = $"Added to your tasks: {task}";
+        _services.History.Add(request, said);
+        _services.Notch.Show(new NotchState.Response(said));
+    }
+
+    /// <summary>
+    /// "My mom's name is Sunita": the vault's brain picks where it belongs in About me (someone in the
+    /// user's life gets their own file under Profile/people, which grows each time they come up), the
+    /// user confirms in the notch, and it is appended through jv-api and reindexed so the next question
+    /// finds it. Never Claude.
+    /// </summary>
+    private async Task RememberAsync(LocalTurns local, string request, CancellationToken cancellationToken)
+    {
+        if (TurnRouter.RememberThis(request) is not { } fact)
+        {
+            return;
+        }
+
+        string path;
+        try
+        {
+            _services.Notch.Show(new NotchState.Thinking("Finding where that belongs"));
+            path = await local.Vault.PlaceFactAsync(fact, cancellationToken).ConfigureAwait(false) ?? ProfileNotes.Traits;
+        }
+        catch (Exception exception) when (exception is Jarvis.Contracts.Vault.VaultException or HttpRequestException)
+        {
+            _services.Notch.Show(new NotchState.Response(exception.Message));
+            return;
+        }
+
+        if (!await ApproveAsync($"Remember in About me → {ProfileNotes.Title(path)}: {fact}", "Remember", "Cancel", cancellationToken).ConfigureAwait(false))
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                _services.Notch.Show(new NotchState.Response("Okay, I didn't save it."));
+            }
+
+            return;
+        }
+
+        try
+        {
+            _services.Notch.Show(new NotchState.Thinking("Remembering"));
+            var existing = await local.Vault.ReadFileAsync(path, cancellationToken).ConfigureAwait(false);
+            await local.Vault.WriteFileAsync(path, ProfileNotes.Add(existing, fact, path), cancellationToken).ConfigureAwait(false);
+            await local.Vault.ReindexAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is Jarvis.Contracts.Vault.VaultException or HttpRequestException)
+        {
+            _services.Notch.Show(new NotchState.Response($"I couldn't save it: {exception.Message}"));
+            return;
+        }
+
+        _services.Privacy.Record(0, "Saved something about you to your vault on this PC");
+        var said = $"Got it. Saved under {ProfileNotes.Title(path)}.";
         _services.History.Add(request, said);
         _services.Notch.Show(new NotchState.Response(said));
     }

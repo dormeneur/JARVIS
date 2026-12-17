@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from app.config import settings
+from app.services import people
 from app.services.memory_extractor import _SECRET
 from app.services.ollama_client import OllamaClient
 
@@ -26,8 +27,8 @@ _VALID = re.compile(r"^Profile/(?:[a-z0-9][a-z0-9-]{0,39}/)?[a-z0-9][a-z0-9-]{0,
 
 SYSTEM_PROMPT = """You file one fact about a person into their notes.
 Pick the existing file it belongs in. Only if none fits, name a new file: "Profile/<topic>.md", or
-"Profile/<folder>/<topic>.md" for something that will grow its own group (for example
-"Profile/people/family.md"). Topics are short lowercase words joined by hyphens.
+"Profile/<folder>/<topic>.md" for something that will grow its own group. A fact about one
+person in the user's life goes in "Profile/people/<their-name-or-relation>.md". Topics are short lowercase words joined by hyphens.
 Reply with the path only."""
 
 SCHEMA = {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}
@@ -72,6 +73,9 @@ async def place(fact: str, client: Optional[OllamaClient] = None) -> str:
         raise ValueError("empty fact")
     if _SECRET.search(fact):
         raise ValueError("that looks like a password or a number to keep in Secrets, not your profile")
+    # Someone in the user's life gets their own file, which grows each time they come up (no model needed).
+    if (person := people.person_file(fact, settings.vault_path)) is not None:
+        return person
     files = existing_files()
     prompt = "Existing files:\n" + ("\n".join(f"- {f}" for f in files) or "(none yet)") + f"\n\nFact: {fact}"
     client = client or OllamaClient(settings.ollama_url)

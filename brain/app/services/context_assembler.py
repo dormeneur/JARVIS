@@ -24,6 +24,9 @@ HISTORY_TOKEN_BUDGET = 1500
 SYSTEM_PROMPT = """You are JARVIS, a personal AI assistant. You answer questions using ONLY
 the provided context from the user's personal knowledge vault. If the
 context doesn't contain enough information to answer, say so clearly.
+"I", "me" and "my" in the question mean the user. Files under Profile/ are facts about the user:
+prefer them, quote names and spellings exactly as written there, and answer in a sentence or two.
+Profile/not-me.md lists things that are NOT true of the user.
 """ + DATA_RULE + "\n"
 
 class ContextAssembler:
@@ -43,7 +46,8 @@ class ContextAssembler:
         retrieved_sources: List[Source], 
         attachments: List[str],
         chat_history: Optional[List[Any]] = None,
-        current_directory: str = "."
+        current_directory: str = ".",
+        pinned: Optional[List[Tuple[str, str]]] = None,
     ) -> Tuple[str, List[Source]]:
         """Construct the prompt and return the final used sources.
         
@@ -62,6 +66,13 @@ class ContextAssembler:
         context_parts = []
         current_tokens = 0
         
+        # 0. The user's own facts for a question about them (already cut to their budget).
+        for path, text in pinned or []:
+            block = f"[Source: {path}]\n{wrap_vault_text(path, text)}\n"
+            context_parts.append(block)
+            current_tokens += self.chunker._count_tokens(block)
+            used_sources.append(Source(path=path, chunk=0, score=1.0))
+
         # 1. Process attachments first (highest priority)
         if attachments:
             for path in attachments:

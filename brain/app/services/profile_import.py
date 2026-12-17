@@ -28,7 +28,7 @@ from app.config import settings
 from app.services import proposals
 from app.services import tools as toolkit
 from app.services.document_loader import DocumentLoader
-from app.services.memory_extractor import SCHEMA, TOPICS, _already_known, _clean, _norm, _SECRET
+from app.services.memory_extractor import SCHEMA, TOPICS, _already_known, _clean, _norm, _SECRET, target_path
 from app.services.ollama_client import LLM_MODEL, OllamaClient
 from app.services.traces import record
 
@@ -134,21 +134,25 @@ async def run(folder: str = "Personal", *, force: bool = False, dry_run: bool = 
             if not dry_run:
                 save_state(state)  # progress survives an interruption; unfinished files are read again
 
-    by_topic = {
-        topic: [f for f in facts if not _already_known(f, topic)] for topic, facts in group(found).items()
-    }
-    by_topic = {t: f for t, f in by_topic.items() if f}
+    by_topic: Dict[str, List[str]] = {}
+    by_path: Dict[str, List[str]] = {}  # a person's facts go to their own file
+    for topic, facts in group(found).items():
+        for f in facts:
+            path = target_path(f, topic)
+            if not _already_known(f, path):
+                by_topic.setdefault(topic, []).append(f)
+                by_path.setdefault(path, []).append(f)
     filed = 0
     if not dry_run:
-        for topic, facts in by_topic.items():
+        for path, facts in by_path.items():
             for n, i in enumerate(range(0, len(facts), BULLETS_PER_PROPOSAL), start=1):
                 chunk = facts[i : i + BULLETS_PER_PROPOSAL]
                 bullets = "\n".join(f"- {f}" for f in chunk)
                 part = f" (part {n})" if len(facts) > BULLETS_PER_PROPOSAL else ""
                 try:
                     proposals.create(
-                        "documents", "append_to_file", {"path": f"Profile/{topic}.md", "text": bullets},
-                        f"From your documents: {topic}{part}, {len(chunk)} facts", bullets,
+                        "documents", "append_to_file", {"path": path, "text": bullets},
+                        f"From your documents: {path.removeprefix('Profile/').removesuffix('.md')}{part}, {len(chunk)} facts", bullets,
                     )
                     filed += 1
                 except toolkit.ToolError as exc:

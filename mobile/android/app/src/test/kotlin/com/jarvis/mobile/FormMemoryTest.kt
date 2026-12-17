@@ -94,6 +94,24 @@ class FormMemoryTest {
     }
 
     @Test
+    fun aPersonsFileAnswersTheirBoxesAndNeverTheUsersOwnName() {
+        val mother = FormMemory.personFacts("mother", "# People / Mother\n\n- My mom's name is Sunita\n- Phone: 5550100009\n")
+        val known = FormMemory.parse(null).withFacts(mother + ("Name" to "Asha Rao"))
+        assertEquals(listOf("Sunita"), known.suggestions("Mother's name", now))
+        assertEquals(listOf("Sunita"), known.suggestions("Mom's Name", now))
+        assertEquals(listOf("Asha Rao"), known.suggestions("Name", now))
+    }
+
+    @Test
+    fun onlyPersonalDetailsMakeAPageAForm() {
+        assertEquals(true, FormMemory.isPersonalField("Email address"))
+        assertEquals(true, FormMemory.isPersonalField("Date of Birth"))
+        assertEquals(true, FormMemory.isPersonalField("Pin code"))
+        assertEquals(false, FormMemory.isPersonalField("Search"))
+        assertEquals(false, FormMemory.isPersonalField("Write a comment"))
+    }
+
+    @Test
     fun brokenFileMeansNoSuggestions() {
         assertEquals(emptyList<String>(), FormMemory.parse("{not json").suggestions("name", now))
         assertEquals(emptyList<String>(), FormMemory.parse(null).suggestions("name", now))

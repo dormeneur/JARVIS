@@ -11,7 +11,7 @@ from app.config import settings
 # fitz (PyMuPDF) is a heavy native dep — import lazily inside the PDF
 # endpoint so the module is importable on dev machines without it installed.
 
-from app.services import memory_extractor
+from app.services import memory_extractor, profile_facts
 from app.services.retriever import Retriever
 from app.services.context_assembler import ContextAssembler
 from app.services.ollama_client import LLM_MODEL, OllamaClient
@@ -59,6 +59,15 @@ async def generate_rag_stream(request_data: AskRequest, app_state):
     else:
         logger.info(f"Global RAG retrieved {len(retrieved_sources)} sources from vector store.")
     
+    # The user's Profile facts, line by line, for a question about them ("what is my thai name").
+    pinned = []
+    if not attachments:
+        try:
+            pinned = await profile_facts.pinned_blocks(query, settings.vault_path, embedder)
+        except Exception as exc:  # noqa: BLE001 - the ordinary retrieval still answers
+            logger.warning("profile facts failed: %s", type(exc).__name__)
+        logger.info(f"Pinned {len(pinned)} Profile files of facts.")
+
     # 2. Assemble prompt
     assembler = ContextAssembler(chunker, loader)
     prompt, final_sources = assembler.assemble_prompt(
@@ -66,7 +75,8 @@ async def generate_rag_stream(request_data: AskRequest, app_state):
         retrieved_sources=retrieved_sources,
         attachments=attachments,
         chat_history=chat_history,
-        current_directory=current_directory
+        current_directory=current_directory,
+        pinned=pinned,
     )
     
     logger.info(f"Prompt assembled ({len(prompt)} chars). Opening stream from Ollama...")

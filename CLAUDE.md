@@ -102,6 +102,14 @@ flutter run
   notch asks one at a time (`/next`, served once per session, 6 unprompted a day, unlimited on demand); Skip
   stacks it for the next session. Answers go to `Profile/traits.md` / `Profile/not-me.md`; `Profile/hunches.md`
   shows what it still suspects. Raw observations stay in `.system/brain/hunches.db` (30 days). Local model only.
+- **Questions about the user** (`brain/app/services/profile_facts.py`): every Profile line is its own fact (titled with
+  file + heading), ranked by keywords+synonyms and embeddings (vectors cached in memory by text) and pinned first in
+  `/ai/query`'s prompt for first-person questions; `hunches.md` is never a fact (filtered from all retrieval and forms).
+  Form questions labelled exactly like a Profile line ("Thai name: …") are answered from it with no model. People get one
+  file each, `Profile/people/<relation-or-name>.md` (`services/people.py`, a pattern, used by `profile_place`, the memory
+  extractor and profile import). The desktop routes "what is my …" (`TurnRouter.AboutTheUser`) to the vault and "my mom's
+  name is …" / "remember that …" (`TurnRoute.Remember`) to About me after a notch confirm. Chunks are embedded with their
+  path as a title line (`INDEX_VERSION` 3).
 - **About me (desktop):** Settings → About me (also the notch home's tile) shows `Profile/*.md` (one folder deep, not
   forms/resume/documents) as an Obsidian-style graph (`Core/Vault/KnowledgeGraph` + `ForceLayout`) or a list; edits replace the
   exact line (`ProfileNotes`) through the files API. "Tell Jarvis something" asks `/ask/profile/place` (local model,

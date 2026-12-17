@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 # Bump when what gets embedded changes (prefixes, chunking, embedding model); every file is
 # re-indexed once.
 _EXCLUDED_TOP = frozenset(f.casefold() for f in EXCLUDED_FOLDERS)
-INDEX_VERSION = 2  # 2: nomic search_document/search_query prefixes
+INDEX_VERSION = 3  # 2: nomic search_document/search_query prefixes; 3: file path as a title line
 
 class IncrementalIndexer:
     """Orchestrates loading, chunking, embedding, and storing documents."""

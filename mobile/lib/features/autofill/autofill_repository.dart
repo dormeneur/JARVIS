@@ -21,6 +21,9 @@ class AutofillRepository {
   AutofillRepository(this._api, this._auth, this._storage);
 
   static const memoryPath = 'Profile/form-memory.json';
+
+  /// Longest wait between two lines from the brain before giving up on it.
+  static const stallLimit = Duration(seconds: 90);
   static const resumeFolder = 'Profile/resume';
 
   final ApiClient _api;
@@ -43,7 +46,14 @@ class AutofillRepository {
           options: Options(responseType: ResponseType.stream, receiveTimeout: const Duration(minutes: 5)),
         ));
     // NDJSON; a TCP chunk can split a line, so decode to newline boundaries.
-    final lines = (response.data.stream as Stream).map((chunk) => List<int>.from(chunk)).transform(utf8.decoder).transform(const LineSplitter());
+    // The brain sends a line at least once per batch (a batch is up to a minute on a small GPU); silence
+    // past that means the PC's model is stuck or gone, so the sheet stops waiting and offers what the
+    // phone already has instead of spinning.
+    final lines = (response.data.stream as Stream)
+        .map((chunk) => List<int>.from(chunk))
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .timeout(stallLimit, onTimeout: (sink) => sink.addError(AutofillException('your PC took too long to answer')));
     await for (final line in lines) {
       if (line.trim().isEmpty) continue;
       final Object? event;

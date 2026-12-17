@@ -15,7 +15,7 @@ import time
 from typing import Any, Dict, List, Optional, Set
 
 from app.config import settings
-from app.services import proposals, tools as toolkit
+from app.services import people, proposals, tools as toolkit
 from app.services.ollama_client import LLM_MODEL, OllamaClient
 from app.services.traces import record
 
@@ -71,10 +71,18 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text.casefold()).strip()
 
 
-def _already_known(fact: str, topic: str) -> bool:
+def target_path(fact: str, topic: str) -> str:
+    """Where a fact goes: a person's own file when it is about someone, else Profile/<topic>.md."""
+    person = people.person_file(fact, settings.vault_path)
+    if person is not None:
+        return person
+    return "Profile/people/others.md" if topic == "people" else f"Profile/{topic}.md"
+
+
+def _already_known(fact: str, path: str) -> bool:
     needle = _norm(fact)
     try:
-        profile = toolkit.safe_path(f"Profile/{topic}.md")
+        profile = toolkit.safe_path(path)
         if profile.is_file() and needle in _norm(profile.read_text(encoding="utf-8", errors="replace")):
             return True
     except toolkit.ToolError:
@@ -109,15 +117,16 @@ async def extract_and_propose(user_text: str, client: Optional[OllamaClient] = N
             reply = await client.chat_json(
                 [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": text}], SCHEMA
             )
-            by_topic: Dict[str, List[str]] = {}
+            by_path: Dict[str, List[str]] = {}
             for item in _clean(reply):
-                if not _already_known(item["fact"], item["topic"]):
-                    by_topic.setdefault(item["topic"], []).append(item["fact"])
-            for topic, facts in by_topic.items():
+                path = target_path(item["fact"], item["topic"])
+                if not _already_known(item["fact"], path):
+                    by_path.setdefault(path, []).append(item["fact"])
+            for path, facts in by_path.items():
                 bullets = "\n".join(f"- {f}" for f in facts)
                 try:
                     proposals.create(
-                        "memory", "append_to_file", {"path": f"Profile/{topic}.md", "text": bullets},
+                        "memory", "append_to_file", {"path": path, "text": bullets},
                         f"Remember: {facts[0][:60]}", bullets,
                     )
                     filed += 1

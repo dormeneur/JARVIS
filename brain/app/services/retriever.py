@@ -7,6 +7,7 @@ from app.config import settings
 from app.models.ask_models import Source
 from app.services.embedding_pipeline import EmbeddingPipeline
 from app.services.vector_store import VectorStore
+from app.services.profile_facts import NOT_FACT_PATHS
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,9 @@ class Retriever:
             List of Source objects containing path, chunk_index, and score
         """
         if self.keyword is not None and settings.hybrid_search:
-            return await self._retrieve_hybrid(query, top_k, filter_paths)
+            found = await self._retrieve_hybrid(query, top_k + 1, filter_paths)
+            # Jarvis's own guesses about the user are not facts to answer from.
+            return [s for s in found if s.path not in NOT_FACT_PATHS][:top_k]
 
         # Embed the query
         query_embedding = await self.embedder.embed_query(query)
@@ -105,7 +108,7 @@ class Retriever:
             score = 1.0 - distances[i]
             
             # Apply threshold
-            if score >= MIN_SIMILARITY_SCORE:
+            if score >= MIN_SIMILARITY_SCORE and meta.get("source_path") not in NOT_FACT_PATHS:
                 parsed_results.append({
                     "path": meta.get("source_path", "unknown"),
                     "chunk": meta.get("chunk_index", 0),

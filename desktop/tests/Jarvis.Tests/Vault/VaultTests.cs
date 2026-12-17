@@ -41,6 +41,26 @@ public sealed class TurnRouterTests
     [InlineData("cancel my meeting with Sam", TurnRoute.Cloud)] // changing events isn't reading or adding
     [InlineData("based on my jarvis project what do you think I should select on this screen, user data or app data?", TurnRoute.Cloud)]
     [InlineData("which option should I pick in this form?", TurnRoute.Cloud)] // advice about a form, not filling it
+    [InlineData("what is my thai name", TurnRoute.Vault)]
+    [InlineData("look into the about me pages and let me know what my thai name is", TurnRoute.Vault)]
+    [InlineData("where do I live", TurnRoute.Vault)]
+    [InlineData("when is my birthday", TurnRoute.Vault)]
+    [InlineData("what's my mom's name", TurnRoute.Vault)]
+    [InlineData("who is my sister", TurnRoute.Vault)]
+    [InlineData("how tall am I", TurnRoute.Vault)]
+    [InlineData("what languages do I speak", TurnRoute.Vault)]
+    [InlineData("tell me everything you know about me", TurnRoute.Vault)]
+    [InlineData("what's wrong with my code", TurnRoute.Cloud)]
+    [InlineData("what am I looking at", TurnRoute.Cloud)]
+    [InlineData("how do I fix my wifi", TurnRoute.Cloud)]
+    [InlineData("what can you help me with", TurnRoute.Cloud)]
+    [InlineData("what should I do next?", TurnRoute.Cloud)]
+    [InlineData("my mom's name is Sunita", TurnRoute.Remember)]
+    [InlineData("remember that I'm allergic to peanuts", TurnRoute.Remember)]
+    [InlineData("my best friend Rahul lives in Pune", TurnRoute.Remember)]
+    [InlineData("my birthday is 1 May", TurnRoute.Remember)]
+    [InlineData("my code is broken", TurnRoute.Cloud)]
+    [InlineData("save this file", TurnRoute.Cloud)]
     public void RoutesBeforeAnythingLeavesThePc(string request, TurnRoute expected)
         => Assert.Equal(expected, TurnRouter.Route(request, privateMode: false));
 
@@ -69,6 +89,15 @@ public sealed class TurnRouterTests
     [InlineData("Phil the form", true)]
     [InlineData("what's the weather", false)]
     public void MightMeanForm_ForgivesMishearing(string request, bool expected) => Assert.Equal(expected, TurnRouter.MightMeanForm(request));
+
+    [Theory]
+    [InlineData("remember that I'm allergic to peanuts", "I'm allergic to peanuts")]
+    [InlineData("Jarvis, remember: my sister is called Anya.", "my sister is called Anya")]
+    [InlineData("my mom's name is Sunita", "my mom's name is Sunita")]
+    [InlineData("remember to call mom", null)]
+    [InlineData("is my mom's name Sunita?", null)]
+    public void RememberThis_KeepsTheFactInTheUsersWords(string request, string? expected)
+        => Assert.Equal(expected, TurnRouter.RememberThis(request));
 
     [Fact]
     public void PrivateMode_KeepsGeneralQuestionsLocal_ButVaultAndFormsKeepTheirOwnBrain()
